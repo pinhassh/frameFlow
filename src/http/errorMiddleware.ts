@@ -1,6 +1,7 @@
 import { type Request, type Response, type NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { AppError, ValidationError } from '../domain/errors';
+import { logger } from '../logger';
 
 interface ErrorBody {
   error: {
@@ -19,7 +20,7 @@ interface ErrorBody {
  */
 export function errorMiddleware(
   err: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction,
 ): void {
@@ -31,9 +32,13 @@ export function errorMiddleware(
   } else if (err instanceof AppError) {
     appError = err;
   } else {
-    // Unknown/unexpected: log server-side, return a generic 500.
-    // eslint-disable-next-line no-console
-    console.error('Unhandled error:', err);
+    // Unknown/unexpected: log server-side with the correlation id, return a
+    // generic 500. The raw error never reaches the client.
+    logger.error('request.unhandled_error', {
+      requestId: req.requestId,
+      error: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+    });
     const body: ErrorBody = {
       error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' },
     };

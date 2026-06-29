@@ -18,6 +18,12 @@ npm install        # install dependencies
 npm run dev        # start with hot reload (tsx) on http://localhost:3000
 ```
 
+Then open the interactive API docs in your browser:
+
+**→ http://localhost:3000/docs** (Swagger UI — try every endpoint from the page)
+
+The raw OpenAPI spec is at **http://localhost:3000/openapi.json**.
+
 Other scripts:
 
 ```bash
@@ -173,6 +179,34 @@ Every error — validation, not-found, or unexpected — is returned as:
 
 Stack traces and internal details are never sent to the client.
 
+### API documentation (bonus, §13)
+
+- **Swagger UI:** `GET /docs` — a browsable, interactive page for all six
+  endpoints (click *Try it out* to send real requests).
+- **OpenAPI spec:** `GET /openapi.json` — the raw OpenAPI 3.0 document.
+
+### Observability: correlation id + structured logs (bonus, §13)
+
+Every request is assigned a correlation id: an inbound `x-request-id` header is
+honoured (so ids propagate across services), otherwise a UUID is generated. The
+id is echoed back on the `x-request-id` response header and included in logs.
+
+```bash
+curl -i localhost:3000/health        # response carries: x-request-id: <uuid>
+curl -i -H 'x-request-id: trace-123' localhost:3000/health   # echoes trace-123
+```
+
+The server emits one structured JSON log line per completed request:
+
+```json
+{"level":"info","time":"2026-06-29T20:10:09.628Z","message":"request.completed",
+ "requestId":"bc02...","method":"GET","path":"/health","status":200,"durationMs":5.88}
+```
+
+Unexpected (500) errors are logged server-side with the same `requestId` and the
+real stack — which is never sent to the client. Logging stays silent under tests
+(`NODE_ENV=test`); set `LOG_LEVEL` to override.
+
 ---
 
 ## Architecture
@@ -186,6 +220,9 @@ src/
   index.ts        # bootstrap: createApp().listen()
   app.ts          # createApp(): wires middleware + routes (no listen — imported by tests)
   config.ts       # env-driven config with defaults
+  logger.ts       # minimal structured (JSON) logger (silent under tests)
+  types/
+    express.d.ts  # augments Request with a typed `requestId`
   domain/
     types.ts      # VideoJob, JobStatus, Operation, per-operation result types
     errors.ts     # AppError base + ValidationError / NotFoundError / InternalError
@@ -203,6 +240,8 @@ src/
     controllers.ts     # thin: validated input -> service -> mapper -> respond
     routes.ts          # endpoint wiring
     errorMiddleware.ts # central handler -> uniform error shape
+    requestContext.ts  # correlation id (x-request-id) + structured request logging
+    openapi.ts         # OpenAPI 3.0 document (served at /openapi.json and /docs)
 ```
 
 ### Key design decisions
@@ -263,11 +302,12 @@ What would change to run this for real:
 - **Object storage: S3.** Thumbnails/previews are written to S3 (or a CDN-backed
   bucket); the API stores and returns signed URLs instead of the
   `cdn.example.com` placeholders.
-- **Observability.** Structured JSON logging (pino) with a **correlation id**
-  per request (`x-request-id`, generated if absent, propagated to workers and
-  included in every log line and error response). Emit metrics (job throughput,
-  queue depth, failure rate, processing latency) and traces across the
-  API → queue → worker boundary.
+- **Observability.** Structured JSON logging with a **correlation id** per
+  request (`x-request-id`, generated if absent) is already implemented here; for
+  production, swap the tiny in-house logger for pino, propagate the id to the
+  queue/workers, and add metrics (job throughput, queue depth, failure rate,
+  processing latency) and distributed traces across the API → queue → worker
+  boundary.
 - **Retries.** Transient processing failures should retry with exponential
   backoff and a capped attempt count (BullMQ supports this natively), then land
   in a dead-letter queue for inspection. Validation/format failures are terminal
