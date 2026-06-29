@@ -32,6 +32,16 @@ export class NotFoundError extends AppError {
   }
 }
 
+export class ConflictError extends AppError {
+  public readonly code: string;
+  public readonly httpStatus = 409;
+
+  constructor(message: string, code = 'CONFLICT') {
+    super(message);
+    this.code = code;
+  }
+}
+
 export class InternalError extends AppError {
   public readonly code = 'INTERNAL_ERROR';
   public readonly httpStatus = 500;

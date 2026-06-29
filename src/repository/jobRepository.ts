@@ -14,6 +14,8 @@ export interface JobRepository {
   save(job: VideoJob): void;
   findById(id: string): VideoJob | undefined;
   findAll(filter?: ListFilter): VideoJob[];
+  /** Removes a job; returns true if it existed. */
+  delete(id: string): boolean;
 }
 
 export class InMemoryJobRepository implements JobRepository {
@@ -25,6 +27,10 @@ export class InMemoryJobRepository implements JobRepository {
 
   findById(id: string): VideoJob | undefined {
     return this.jobs.get(id);
+  }
+
+  delete(id: string): boolean {
+    return this.jobs.delete(id);
   }
 
   findAll(filter?: ListFilter): VideoJob[] {

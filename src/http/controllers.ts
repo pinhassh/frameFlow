@@ -40,6 +40,18 @@ export function createControllers(service: JobService) {
     res.status(200).json(toJobDto(job));
   };
 
+  const retry: RequestHandler = (req, res) => {
+    const { jobId } = req.params as unknown as JobIdParam;
+    const job = service.retry(jobId);
+    res.status(200).json(toJobDto(job));
+  };
+
+  const remove: RequestHandler = (req, res) => {
+    const { jobId } = req.params as unknown as JobIdParam;
+    service.delete(jobId);
+    res.status(204).send();
+  };
+
   const list: RequestHandler = (req, res) => {
     const query = req.query as unknown as ListJobsQuery;
     const result = service.list({
@@ -62,6 +74,8 @@ export function createControllers(service: JobService) {
   return {
     create: asyncHandler(create),
     getById: asyncHandler(getById),
+    retry: asyncHandler(retry),
+    remove: asyncHandler(remove),
     list: asyncHandler(list),
   };
 }

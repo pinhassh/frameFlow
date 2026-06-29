@@ -22,5 +22,18 @@ export function createJobRoutes(service: JobService): Router {
     controllers.getById,
   );
 
+  // Bonus endpoints (§13): retry a failed job, delete a job.
+  router.post(
+    '/api/video-jobs/:jobId/retry',
+    validate(jobIdParam, 'params'),
+    controllers.retry,
+  );
+
+  router.delete(
+    '/api/video-jobs/:jobId',
+    validate(jobIdParam, 'params'),
+    controllers.remove,
+  );
+
   return router;
 }

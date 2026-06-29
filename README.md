@@ -134,6 +134,35 @@ curl -s 'localhost:3000/api/video-jobs?status=completed&operation=thumbnail&page
 
 Invalid query params (e.g. `perPage=99`) → `400 VALIDATION_ERROR`.
 
+### `POST /api/video-jobs/:jobId/retry` — retry a failed job (bonus, §13)
+
+Re-runs a job that ended in `failed`: resets it to `pending`, clears the prior
+`error`/`result`, and re-schedules processing. Returns `200` with the (now
+pending) job DTO.
+
+```bash
+curl -s -X POST localhost:3000/api/video-jobs/job_a1b2c3d4e5f6/retry
+```
+
+- `404 JOB_NOT_FOUND` if the id is unknown.
+- `409 JOB_NOT_RETRYABLE` if the job is not in a `failed` state.
+
+> Failures here are deterministic, so retrying a job that failed for a permanent
+> reason (e.g. an unsupported extension) will fail again the same way — exactly
+> what you'd want surfaced.
+
+### `DELETE /api/video-jobs/:jobId` — delete a job (bonus, §13)
+
+```bash
+curl -s -X DELETE localhost:3000/api/video-jobs/job_a1b2c3d4e5f6
+```
+
+- `204 No Content` on success.
+- `404 JOB_NOT_FOUND` if the id is unknown.
+
+Deleting a job that is still processing is safe: any in-flight timer becomes a
+no-op because the processor re-reads the job from the repository each tick.
+
 ### Uniform error shape
 
 Every error — validation, not-found, or unexpected — is returned as:
@@ -242,8 +271,8 @@ What would change to run this for real:
 - **Retries.** Transient processing failures should retry with exponential
   backoff and a capped attempt count (BullMQ supports this natively), then land
   in a dead-letter queue for inspection. Validation/format failures are terminal
-  and must not retry. A `POST /:jobId/retry` endpoint (bonus) covers manual
-  re-runs.
+  and must not retry. The `POST /:jobId/retry` endpoint (implemented as a bonus)
+  covers manual re-runs.
 - **Cleanup policy.** Old terminal jobs should expire: a TTL / scheduled sweep
   (or Redis key expiry) removes `completed`/`failed` jobs and their artifacts
   after a retention window (e.g. 7–30 days), with S3 lifecycle rules deleting
@@ -264,5 +293,7 @@ The suite uses **Jest fake timers** to drive the simulation deterministically
 includes: health; create (happy path + every validation failure); the full
 `pending → processing → completed` lifecycle with growing progress; both failure
 paths (`UNSUPPORTED_FORMAT`, `PROCESSING_FAILED`); terminal-state freezing;
-get (404 / malformed id); list filtering + pagination + `totalResults`; and unit
-tests asserting exact result shapes and that `videoUrl` is never leaked.
+get (404 / malformed id); list filtering + pagination + `totalResults`; the
+retry (`200` reset / `409` non-failed / `404`) and delete (`204` / `404`) bonus
+endpoints; and unit tests asserting exact result shapes and that `videoUrl` is
+never leaked.

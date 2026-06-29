@@ -12,6 +12,7 @@ import {
 } from '../repository/jobRepository';
 import { type Config, config as defaultConfig } from '../config';
 import { startProcessing } from './processor';
+import { NotFoundError, ConflictError } from '../domain/errors';
 
 export interface CreateJobInput {
   videoUrl: string;
@@ -78,6 +79,47 @@ export class JobService {
 
   get(id: string): VideoJob | undefined {
     return this.repository.findById(id);
+  }
+
+  /**
+   * Re-runs a previously failed job: resets it to `pending`, clears the prior
+   * error/result, and re-schedules processing. Only `failed` jobs are
+   * retryable — anything else is a 409 conflict.
+   */
+  retry(id: string): VideoJob {
+    const job = this.repository.findById(id);
+    if (!job) {
+      throw new NotFoundError(`Job ${id} was not found`);
+    }
+    if (job.status !== 'failed') {
+      throw new ConflictError(
+        `Job ${id} is not in a failed state and cannot be retried`,
+        'JOB_NOT_RETRYABLE',
+      );
+    }
+
+    job.status = 'pending';
+    job.progress = 0;
+    delete job.error;
+    delete job.result;
+    job.updatedAt = nowIso();
+    this.repository.save(job);
+
+    startProcessing(job.id, this.repository, this.config);
+
+    return job;
+  }
+
+  /**
+   * Removes a job. Throws `NotFoundError` if the id is unknown. Any in-flight
+   * timer for the job becomes a no-op, since the processor re-reads from the
+   * repository each tick and bails when the job is gone.
+   */
+  delete(id: string): void {
+    const existed = this.repository.delete(id);
+    if (!existed) {
+      throw new NotFoundError(`Job ${id} was not found`);
+    }
   }
 
   list(input: ListJobsInput): ListJobsResult {
