@@ -60,7 +60,7 @@ export function startProcessing(
 ): void {
   const increment = 100 / config.progressSteps;
 
-  setTimeout(() => {
+  const pendingTimer = setTimeout(() => {
     const job = repository.findById(jobId);
     if (!job || isTerminal(job)) {
       return;
@@ -88,7 +88,13 @@ export function startProcessing(
 
       repository.save(current);
     }, config.stepIntervalMs);
+
+    // Don't let the simulation timer keep the process alive on its own; the
+    // HTTP server is what keeps `npm run dev`/`start` running.
+    interval.unref?.();
   }, config.pendingDelayMs);
+
+  pendingTimer.unref?.();
 }
 
 /**
